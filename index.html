@@ -4161,6 +4161,16 @@ function renderSistemasCE(){
 // (1200×1200 y 1230×1510) — sin confirmación firme y por escrito de Alba de
 // cuál es el válido (o si solo vale uno de los dos), se elige por la muestra
 // más parecida al tamaño real, sin descartar ninguno de los dos ensayos.
+// Tipo completo para la hoja de faena: apertura + serie + RPT/Fría y, debajo, el modelo
+// (el mismo que usa el marcado CE). La fija no lleva modelo.
+function tipoCompletoPDF(v){
+  var t=v.tipo.toUpperCase()+(v.tipo==='corredera'?' S.'+(v.serie||'60'):'')+' '+(v.rpt==='rpt'?'RPT':'FRÍA');
+  var m='';
+  if(v.tipo==='corredera'||v.tipo==='practicable'||v.tipo==='batiente'||v.tipo==='oscilobatiente'){
+    try{m=SISTEMAS_CE[detectarSistemaCE(v)].nombre.replace(' Cruce Panorámico','');}catch(e){m='';}
+  }
+  return t+(m?'<div style="font-size:.82em;font-weight:600;color:#475569;margin-top:1px">'+m+'</div>':'');
+}
 function detectarSistemaCE(v){
   var esCorredera=v.tipo==='corredera', esRpt=v.rpt==='rpt';
   if(!esCorredera) return esRpt?'alba65rpt':'abisagrada40';
@@ -5181,7 +5191,7 @@ function calcMaterial(){
   var BARRA = 6500;
   var guardadas = VS.filter(function(v){ return v.guardada; });
   var estructurasGuardadas = ESTS.filter(function(e){ return e.guardada; });
-  if(!guardadas.length && !estructurasGuardadas.length) return null;
+  if(!guardadas.length && !estructurasGuardadas.length && !TRS.some(trPersOK)) return null;
 
   // piezas y mm por clave de perfil físico
   var piezasPorClave={}, mmPorClave={};
@@ -5483,6 +5493,13 @@ function listarPersianas(guardadas, estructurasGuardadas){
     else{ var faV=parseInt(e.forroAlto)||0; alto=faV>0?faV-150:null; }
     lista=lista.concat(construirEntradasPersiana(nombre,tipo,alto,anchoTotal,e));
   });
+  // Persianas sueltas de la pestaña Trabajos (mismo cálculo que una ventana)
+  (typeof TRS!=='undefined'?TRS:[]).forEach(function(t,k){
+    if(!trPersOK(t))return;
+    trPersDef(t);
+    var nombre=(t.titulo||('Persiana suelta '+(k+1)))+' (trabajo · '+t.persColor+')';
+    lista=lista.concat(construirEntradasPersiana(nombre,t.persCat==='mini'?'Mini':'Obra',trPersAlto(t),parseInt(t.ancho)||0,t));
+  });
   return lista;
 }
 
@@ -5500,6 +5517,7 @@ function htmlMaterial(){
   }
 
   // ── Tabla de PERFILES (una fila por perfil físico con material) ────
+  if(m.perfiles.length){
   html += '<table class="dp-tabla">'
     +'<thead><tr><th>Perfil</th><th>Carpintería</th><th>Metros lineales</th><th>Barras 6,5m</th></tr></thead><tbody>';
   m.perfiles.forEach(function(p){
@@ -5508,6 +5526,7 @@ function htmlMaterial(){
   });
   html += '</tbody></table>';
   html += '<div class="dp-cristal"><b>Total: '+m.total.barras+' barra'+(m.total.barras!==1?'s':'')+'</b></div>';
+  }
 
   // ── PLAN DE CORTE ──
   function htmlPlan(p){
@@ -5678,9 +5697,8 @@ function construirDocPDF(){
         :('<div class="g3">'
         +'<div class="cel"><div class="lbl">ALTO</div><div class="val">'+(v.alto||'—')+' mm</div></div>'
         +'<div class="cel"><div class="lbl">ANCHO</div><div class="val">'+(v.ancho||'—')+' mm</div></div>'
-        +'<div class="cel"><div class="lbl">TIPO</div><div class="val">'+v.tipo.toUpperCase()+(v.tipo==="corredera"?' S.'+(v.serie||'60'):'')+'</div></div>'
+        +'<div class="cel"><div class="lbl">TIPO</div><div class="val">'+tipoCompletoPDF(v)+'</div></div>'
         +'<div class="cel"><div class="lbl">HOJAS</div><div class="val">'+v.hojas+' hojas</div></div>'
-        +'<div class="cel"><div class="lbl">CARPINTERÍA</div><div class="val">'+(v.rpt==='rpt'?'RPT':'Fría')+'</div></div>'
         +'<div class="cel"><div class="lbl">CIERRE</div><div class="val">'+(v.tipo==='corredera'?v.cierre:'—')+'</div></div>'
         +'<div class="cel"><div class="lbl">TAPETA</div><div class="val">'+(v.forro==='sin'?'Sin forro':'Tapeta '+forroLabel(v.forro)+' mm')+'</div></div>'
         +'<div class="cel"><div class="lbl">FIJOS</div><div class="val">'+ft+'</div></div>'
@@ -5811,7 +5829,7 @@ function construirDocPDF(){
       +'<div class="csub">RESUMEN DE MATERIAL — Ref: '+(ref||'-')+' | '+fecha+'</div></div>'
       +'<div class="vtit">MATERIAL NECESARIO — PEDIDO COMPLETO</div>'
       +'<div class="dp" style="margin-top:2mm">'
-        +'<div class="dp-ttl">Perfiles necesarios (barras de 6.500 mm)</div>'
+        +((gs.length||ges.length)?'<div class="dp-ttl">Perfiles necesarios (barras de 6.500 mm)</div>':'')
         +matHTML
       +'</div>'
       +'<div class="pie">Material | Ref: '+(ref||'-')+' | '+fecha+'</div>'
@@ -6035,7 +6053,78 @@ function trFoto(i,inp){
   inp.value='';
 }
 function trDelFoto(i,k){if(!TRS[i]||!TRS[i].fotos)return;TRS[i].fotos.splice(k,1);sLocal();trRender();}
-function trTieneContenido(t){return !!(t&&(t.titulo||t.ancho||t.alto||t.notas||(t.fotos&&t.fotos.length)));}
+function trTieneContenido(t){return !!(t&&(t.titulo||t.ancho||t.alto||t.notas||(t.fotos&&t.fotos.length)||(t.tipo==='persiana'&&(t.persCat==='mini'||t.persCat==='obra'))));}
+// ── Persiana de un trabajo suelto: mismas opciones y reglas que en "Medir" ──
+// (mini / de obra, cosida, lama autoblocante, partida, cinta/motor, marca, mando).
+// Un trabajo antiguo sin tipo de persiana elegido no se pide hasta que se elija.
+function trPersDef(t){
+  if(t.persCos===undefined)t.persCos='cosida';
+  if(t.persAutoblock===undefined)t.persAutoblock=false;
+  if(t.persPartida===undefined)t.persPartida=false;
+  if(t.persPartidaMotores===undefined)t.persPartidaMotores=2;
+  if(!t.persAc)t.persAc='cinta';
+  if(!t.persMotorMarca)t.persMotorMarca='somfy';
+  if(!t.persMando)t.persMando='mando';
+  if(!t.persMandoTipo)t.persMandoTipo='normal';
+  if(t.forroAlto===undefined)t.forroAlto='';
+  if(!t.persColor)t.persColor='BLANCO';
+  return t;
+}
+function trPersOK(t){return !!(t&&t.tipo==='persiana'&&(t.persCat==='mini'||t.persCat==='obra'));}
+// Alto de la persiana a pedir: igual que en una ventana (mini = alto medido; obra = alto con forro − 150)
+function trPersAlto(t){
+  if(t.persCat==='mini')return parseInt(t.alto)||0;
+  var fa=parseInt(t.forroAlto)||0;return fa>0?fa-150:null;
+}
+function trPers(i,campo,val){
+  var t=TRS[i];if(!t)return;trPersDef(t);
+  if(campo==='persAc'){
+    if(val==='cinta'&&t.persAutoblock){toast('⚠️ La lama Autoblocante solo va con motor');return;}
+    t.persAc=val;if(val!=='motor')t.persMando='mando';
+    if(val==='motor')t.persCos='cosida';
+  }else if(campo==='persCos'){
+    if(val==='sincoser'&&t.persAc==='motor'){toast('⚠️ Con motor la persiana va siempre cosida');return;}
+    t.persCos=val;
+  }else if(campo==='persAutoblock'){
+    t.persAutoblock=(val==='si');
+    if(t.persAutoblock&&t.persAc!=='motor'){toast('⚙️ Autoblocante solo va con motor — cambiado automáticamente');t.persAc='motor';t.persCos='cosida';}
+  }else if(campo==='persPartida'){t.persPartida=(val==='si');
+  }else if(campo==='persPartidaMotores'){t.persPartidaMotores=parseInt(val)||2;
+  }else{t[campo]=val;}
+  sLocal();trRender();
+}
+function trPersHtml(t,i){
+  trPersDef(t);
+  function ch(campo,v,txt,on,dis){return '<span class="chip sm'+(on?' on':'')+(dis?' disabled':'')+'" onclick="trPers('+i+',\''+campo+'\',\''+v+'\')">'+txt+'</span>';}
+  var c=t.persCat,h='<div class="sub" style="display:block;margin-top:.6rem">'
+    +'<div class="sub-ttl">Tipo de persiana</div><div class="chips">'
+    +ch('persCat','mini','Mini',c==='mini')+ch('persCat','obra','De obra',c==='obra')+'</div>';
+  if(c!=='mini'&&c!=='obra')return h+'<div style="font-size:11.5px;color:#F5A623;margin-top:.3rem">Elige Mini o De obra para que salga en la lista de persianas del pedido.</div></div>';
+  var nom=c==='mini'?'mini':'obra',mot=t.persAc==='motor';
+  h+='<div class="sub-ttl" style="margin-top:.5rem">Lamas · '+nom+'</div><div class="chips">'+ch('persCos','cosida','Cosida',t.persCos!=='sincoser')+ch('persCos','sincoser','Sin coser',t.persCos==='sincoser')+'</div>'
+    +'<div class="sub-ttl" style="margin-top:.5rem">Lama</div><div class="chips">'+ch('persAutoblock','no','Normal (40C/55C automático)',!t.persAutoblock)+ch('persAutoblock','si','Autoblocante',t.persAutoblock)+'</div>'
+    +'<div class="sub-ttl" style="margin-top:.5rem">Persiana partida</div><div class="chips">'+ch('persPartida','no','Entera',!t.persPartida)+ch('persPartida','si','Partida (2 mitades)',t.persPartida)+'</div>'
+    +((t.persPartida&&mot)?'<div class="sub-ttl" style="margin-top:.4rem">Motores en la partida</div><div class="chips">'+ch('persPartidaMotores','1','1 motor grande (mueve las 2)',t.persPartidaMotores==1)+ch('persPartidaMotores','2','2 motores',t.persPartidaMotores!=1)+'</div>':'')
+    +'<div class="sub-ttl" style="margin-top:.5rem">Accionamiento · '+nom+'</div><div class="chips">'+ch('persAc','cinta','Cinta',!mot,t.persAutoblock)+ch('persAc','motor','Motor',mot)+'</div>';
+  if(mot){
+    h+='<div class="sub-ttl" style="margin-top:.5rem">Marca del motor</div><div class="chips">'+ch('persMotorMarca','somfy','Somfy',t.persMotorMarca!=='cherubini')+ch('persMotorMarca','cherubini','Cherubini',t.persMotorMarca==='cherubini')+'</div>'
+      +'<div class="sub-ttl" style="margin-top:.4rem">Mando</div><div class="chips">'+ch('persMando','mando','Mando a distancia',t.persMando!=='pulsador')+ch('persMando','pulsador','Pulsador',t.persMando==='pulsador')+'</div>'
+      +(t.persMando!=='pulsador'?'<div class="sub-ttl" style="margin-top:.4rem">Tipo de mando</div><div class="chips">'+ch('persMandoTipo','normal','Normal (1 persiana)',t.persMandoTipo!=='multicanal')+ch('persMandoTipo','multicanal','Multicanal (varias)',t.persMandoTipo==='multicanal')+'</div>':'');
+  }
+  var cc=CL.filter(function(x){return x.r===t.persColor;})[0],grupos=[];
+  CL.forEach(function(x){if(grupos.indexOf(x.g)<0)grupos.push(x.g);});
+  h+='<div class="sub-ttl" style="margin-top:.5rem">Color</div><div style="display:flex;align-items:center;gap:8px">'
+    +'<span style="width:26px;height:26px;border-radius:50%;flex:none;border:1px solid #475569;background:'+(cc?cc.h:'#ccc')+'"></span>'
+    +'<select onchange="trPers('+i+',\'persColor\',this.value)" style="flex:1;background:#0F172A;color:#fff;border:1px solid #334155;border-radius:10px;padding:10px;font-size:15px">'
+    +grupos.map(function(g){return '<optgroup label="'+g+'">'+CL.filter(function(x){return x.g===g;}).map(function(x){return '<option'+(x.r===t.persColor?' selected':'')+'>'+escT(x.r)+'</option>';}).join('')+'</optgroup>';}).join('')
+    +(cc?'':'<option selected>'+escT(t.persColor)+'</option>')
+    +'</select></div>';
+  if(c==='obra')h+='<div class="forro-box" style="margin-top:.6rem"><div class="forro-ttl">Medida con forro (caja de obra)</div><div class="f"><label>Alto total con forro (mm)</label><input type="number" inputmode="numeric" value="'+escT(t.forroAlto)+'" placeholder="ej. 1220" oninput="trCambio('+i+',\'forroAlto\',this.value)" onchange="trRender()"></div></div>';
+  var ap=trPersAlto(t);
+  h+='<div style="font-size:12px;color:#94A3B8;margin-top:.5rem">Se pedirá: <b style="color:#E2E8F0">'+escT(pTxt(t))+' · '+escT(t.persColor)+'</b> · Alto '+(ap?ap+' mm':'—')+' × Ancho '+(t.ancho?escT(t.ancho)+' mm':'—')
+    +(c==='obra'?' <span style="color:#64748B">(alto = con forro − 150, como en Medir)</span>':'')+'</div>';
+  return h+'</div>';
+}
 function trRender(){
   var cont=document.getElementById('tr-lista');
   if(!cont)return;
@@ -6058,15 +6147,24 @@ function trRender(){
       +'<div class="f"><label>Título corto</label><input type="text" value="'+escT(t.titulo)+'" placeholder="Ej: Cinta persiana salón" oninput="trCambio('+i+',\'titulo\',this.value)"></div>'
       +(T.med?'<div class="row3" style="margin-top:.5rem"><div class="f"><label>Alto (mm)</label><input type="number" inputmode="numeric" value="'+escT(t.alto)+'" oninput="trCambio('+i+',\'alto\',this.value)"></div>'
         +'<div class="f"><label>Ancho (mm)</label><input type="number" inputmode="numeric" value="'+escT(t.ancho)+'" oninput="trCambio('+i+',\'ancho\',this.value)"></div></div>':'')
+      +(t.tipo==='persiana'?trPersHtml(t,i):'')
       +'<div class="f" style="margin-top:.5rem"><label>Notas</label><textarea rows="3" placeholder="Detalles del trabajo…" oninput="trCambio('+i+',\'notas\',this.value)">'+escT(t.notas)+'</textarea></div>'
       +'<div style="margin-top:.5rem">'+fotos
-      +(puedeFoto?'<label class="btn drk" style="display:inline-block;cursor:pointer;margin:0">📷 Añadir foto<input type="file" accept="image/*" style="display:none" onchange="trFoto('+i+',this)"></label>':'')
+      +(puedeFoto?'<div style="display:flex;gap:8px"><label class="btn drk" style="flex:1;text-align:center;cursor:pointer;margin:0">📷 Hacer foto<input type="file" accept="image/*" capture="environment" style="display:none" onchange="trFoto('+i+',this)"></label><label class="btn drk" style="flex:1;text-align:center;cursor:pointer;margin:0">🖼 De la galería<input type="file" accept="image/*" style="display:none" onchange="trFoto('+i+',this)"></label></div>':'')
       +'</div>'
       +'</div></div>';
   }).join('');
 }
 // No perder lo último escrito si el móvil pausa o cierra la app
 document.addEventListener('visibilitychange',function(){if(document.hidden&&_trTimer){clearTimeout(_trTimer);_trTimer=null;sLocal();}});
+function trPersPdf(t){
+  trPersDef(t);var ap=trPersAlto(t),mot=t.persAc==='motor';
+  var extra=mot?('Motor '+(t.persMotorMarca==='cherubini'?'Cherubini':'Somfy')+(t.persMando==='pulsador'?' · Pulsador':' · Mando '+(t.persMandoTipo==='multicanal'?'multicanal':'normal'))):'';
+  return '<div class="bam"><b>PERSIANA:</b> '+escT(pTxt(t))+(extra?' &mdash; '+extra:'')+' &mdash; <b>Color:</b> '+escT(t.persColor)+'</div>'
+    +(t.persCat!=='obra'?'':'<div class="g3"><div class="cel"><div class="lbl">ALTO PERSIANA</div><div class="val">'+(ap?ap+' mm':'—')+'</div></div>'
+    +'<div class="cel"><div class="lbl">ANCHO PERSIANA</div><div class="val">'+(t.ancho?escT(t.ancho)+' mm':'—')+'</div></div>'
+    +(t.persCat==='obra'?'<div class="cel"><div class="lbl">ALTO C/FORRO</div><div class="val">'+(t.forroAlto?escT(t.forroAlto)+' mm':'—')+'</div></div>':'')+'</div>');
+}
 function trHtmlPaginas(ref,tel,dir,fecha){
   var lista=TRS.filter(trTieneContenido),out='';
   lista.forEach(function(t,i){
@@ -6076,6 +6174,7 @@ function trHtmlPaginas(ref,tel,dir,fecha){
       +'<div class="cab"><b class="m1">MAREVA</b><b class="m2"> ALUMINIOS</b><div class="csub">Ref: '+escT(ref||'-')+' | Tel: '+escT(tel||'-')+' | '+escT(dir||'-')+' | '+fecha+'</div></div>'
       +'<div class="vtit">'+T.ico+' '+T.nom.toUpperCase()+' '+(i+1)+(t.titulo?' &mdash; '+escT(t.titulo):'')+'</div>'
       +((T.med&&(t.ancho||t.alto))?'<div class="g3"><div class="cel"><div class="lbl">ALTO</div><div class="val">'+(t.alto?escT(t.alto)+' mm':'—')+'</div></div><div class="cel"><div class="lbl">ANCHO</div><div class="val">'+(t.ancho?escT(t.ancho)+' mm':'—')+'</div></div></div>':'')
+      +(trPersOK(t)?trPersPdf(t):'')
       +(t.notas?'<div class="bam" style="white-space:pre-wrap"><b>NOTAS:</b> '+escT(t.notas)+'</div>':'')
       +(fotos?'<div style="display:flex;flex-wrap:wrap;gap:2mm;margin-top:1mm">'+fotos+'</div>':'')
       +'<div class="pie">Trabajo '+(i+1)+'/'+lista.length+' | Ref: '+escT(ref||'-')+' | '+fecha+'</div>'
