@@ -1,4 +1,4 @@
-// Service worker Mareva — cachea la app para funcionar 100% sin conexión
+/ Service worker Mareva — cachea la app para funcionar 100% sin conexión
 // IMPORTANTE: cada vez que subas una versión nueva de index.html, sube TAMBIÉN
 // este archivo cambiando el número de CACHE (v2, v3, v4...).
 // Desde v29: la página (index.html) se pide SIEMPRE primero a internet, así el
